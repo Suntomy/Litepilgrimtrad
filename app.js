@@ -822,3 +822,442 @@ if (S.session && currentUser()) {
   $('app').classList.remove('hidden');
   boot();
 }
+{
+   
+const express = require("express");
+const crypto = require("crypto");
+
+function createCustomerApi({ pool, requireAuth }) {
+  if (!pool || !requireAuth) {
+    throw new Error("PostgreSQL pool and authentication middleware are required");
+  }
+
+  const router = express.Router();
+
+  const ALLOWED_PROVIDERS = new Set(
+    (process.env.GPB_PAYMENT_PROVIDERS ||
+      "opay,palmpay,moniepoint,minipay")
+      .split(",")
+      .map(value => value.trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  const getCustomerId = req =>
+    req.user?.customerId || req.user?.customer_id || req.user?.sub;
+
+  const makeReference = () =>
+    "GPB-" +
+    Date.now().toString(36).toUpperCase() +
+    "-" +
+    crypto.randomBytes(5).toString("hex").toUpperCase();
+
+  const asyncRoute = handler => (req, res, next) =>
+    Promise.resolve(handler(req, res, next)).catch(next);
+
+  // 1. GET /api/auth/session
+  // Confirms that the existing authentication middleware accepted the token.
+  router.get("/auth/session", requireAuth, (req, res) => {
+    const customerId = getCustomerId(req);
+
+    if (!customerId) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid customer session"
+      });
+    }
+
+    res.json({
+      success: true,
+      authenticated: true,
+      customer: {
+        id: customerId,
+        email: req.user.email || null
+      }
+    });
+  });
+
+  // 2. GET /api/customer/accounts
+  router.get(
+    "/customer/accounts",
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      const customerId = getCustomerId(req);
+
+      const result = await pool.query(
+        `SELECT
+           id,
+           account_number,
+           account_name,
+           account_type,
+           currency,
+           balance_minor,
+           status
+         FROM accounts
+         WHERE customer_id = $1
+         ORDER BY created_at ASC`,
+        [customerId]
+      );
+
+      res.json({
+        success: true,
+        accounts: result.rows.map(account => ({
+          ...account,
+          account_number: account.account_number
+            ? String(account.account_number)
+            : null,
+          balance_minor: Number(account.balance_minor)
+        }))
+      });
+    })
+  );
+
+  // 3. GET /api/customer/dashboard
+  router.get(
+    "/customer/dashboard",
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      const customerId = getCustomerId(req);
+
+      const result = await pool.query(
+        `SELECT
+           COUNT(*)::int AS account_count,
+           COALESCE(SUM(balance_minor), 0) AS total_balance_minor
+         FROM accounts
+         WHERE customer_id = $1
+           AND status = 'active'`,
+        [customerId]
+      );
+
+      const transactions = await pool.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE status = 'completed')::int
+             AS completed_count,
+           COUNT(*) FILTER (WHERE status = 'pending')::int
+             AS pending_count
+         FROM payment_transactions
+         WHERE customer_id = $1`,
+        [customerId]
+      );
+
+      res.json({
+        success: true,
+        dashboard: {
+          account_count: result.rows[0].account_count,
+          total_balance_minor: Number(
+            result.rows[0].total_balance_minor
+          ),
+          completed_transactions:
+            transactions.rows[0].completed_count,
+          pending_transactions:
+            transactions.rows[0].pending_count
+        }
+      });
+    })
+  );
+
+  // 4. GET /api/customer/transactions
+  router.get(
+    "/customer/transactions",
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      const customerId = getCustomerId(req);
+
+      const limit = Math.min(
+        Math.max(parseInt(req.query.limit, 10) || 20, 1),
+        100
+      );
+
+      const offset = Math.max(
+        parseInt(req.query.offset, 10) || 0,
+        0
+      );
+
+      const result = await pool.query(
+        `SELECT
+           id,
+           account_id,
+           provider,
+           reference,
+           provider_reference,
+           type,
+           status,
+           amount_minor,
+           currency,
+           created_at
+         FROM payment_transactions
+         WHERE customer_id = $1
+         ORDER BY created_at DESC
+         LIMIT $2 OFFSET $3`,
+        [customerId, limit, offset]
+      );
+
+      res.json({
+        success: true,
+        limit,
+        offset,
+        transactions: result.rows.map(tx => ({
+          ...tx,
+          amount_minor: Number(tx.amount_minor)
+        }))
+      });
+    })
+  );
+
+  // 5. POST /api/customer/deposit-intents
+  // Generates a payment reference. It does NOT credit the account.
+  router.post(
+    "/customer/deposit-intents",
+    requireAuth,
+    asyncRoute(async (req, res) => {
+      const customerId = getCustomerId(req);
+      const {
+        account_id,
+        amount_minor,
+        currency = "NGN",
+        provider
+      } = req.body || {};
+
+      const amount = Number(amount_minor);
+      const selectedProvider = String(provider || "").toLowerCase();
+      const selectedCurrency = String(currency).toUpperCase();
+
+      if (!account_id || !Number.isSafeInteger(amount) || amount <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: "A valid account_id and positive amount_minor are required"
+        });
+      }
+
+      if (!ALLOWED_PROVIDERS.has(selectedProvider)) {
+        return res.status(400).json({
+          success: false,
+          message: "Unsupported payment provider"
+        });
+      }
+
+      if (!/^[A-Z]{3}$/.test(selectedCurrency)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid currency"
+        });
+      }
+
+      // Confirm that this account belongs to the logged-in customer.
+      const account = await pool.query(
+        `SELECT id, currency, status
+         FROM accounts
+         WHERE id = $1 AND customer_id = $2
+         LIMIT 1`,
+        [account_id, customerId]
+      );
+
+      if (!account.rowCount) {
+        return res.status(404).json({
+          success: false,
+          message: "Account not found"
+        });
+      }
+
+      if (account.rows[0].status !== "active") {
+        return res.status(403).json({
+          success: false,
+          message: "This account is not active"
+        });
+      }
+
+      if (account.rows[0].currency !== selectedCurrency) {
+        return res.status(400).json({
+          success: false,
+          message: "Deposit currency does not match account currency"
+        });
+      }
+
+      const reference = makeReference();
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+
+      const inserted = await pool.query(
+        `INSERT INTO deposit_intents
+          (customer_id, account_id, provider, reference,
+           amount_minor, currency, status, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, NOW())
+         RETURNING id, reference, provider, amount_minor,
+                   currency, status, expires_at`,
+        [
+          customerId,
+          account_id,
+          selectedProvider,
+          reference,
+          amount,
+          selectedCurrency,
+          expiresAt
+        ]
+      );
+
+      const intent = inserted.rows[0];
+
+      res.status(201).json({
+        success: true,
+        message: "Deposit reference created. Payment is not yet confirmed.",
+        deposit: {
+          id: intent.id,
+          reference: intent.reference,
+          provider: intent.provider,
+          amount_minor: Number(intent.amount_minor),
+          currency: intent.currency,
+          status: intent.status,
+          expires_at: intent.expires_at
+        }
+      });
+    })
+  );
+
+  // 6. GET /api/health
+  // Public availability check. Does not reveal database credentials.
+  router.get(
+    "/health",
+    asyncRoute(async (req, res) => {
+      await pool.query("SELECT 1");
+
+      res.json({
+        success: true,
+        service: "Global Pilgrim Bank Universal Payments",
+        status: "available",
+        database: "connected",
+        timestamp: new Date().toISOString()
+      });
+    })
+  );
+
+  return router;
+}
+
+module.exports = createCustomerApi;
+}
+{
+   
+const response = await fetch(
+  `${API_URL}/api/customer/deposit-intents`,
+  {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${accessToken}`
+    },
+    body: JSON.stringify({
+      account_id: selectedAccountId,
+      amount_minor: 500000,
+      currency: "NGN",
+      provider: "opay"
+    })
+  }
+);
+
+const result = await response.json();
+
+if (!response.ok) {
+  throw new Error(result.message || "Deposit request failed");
+}
+
+console.log("GPB deposit reference:", result.deposit.reference);
+}
+{
+   
+const express = require("express");
+const crypto = require("crypto");
+
+const app = express();
+app.use(express.json());
+
+const payments = new Map();
+const transfers = new Map();
+
+// Create incoming card payment
+app.post("/api/payments/card/receive", async (req, res) => {
+  const { amount, currency = "NGN", cardType } = req.body;
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({
+      error: "Invalid payment amount"
+    });
+  }
+
+  if (!["Visa", "Mastercard", "Verve"].includes(cardType)) {
+    return res.status(400).json({
+      error: "Unsupported card type"
+    });
+  }
+
+  const reference = crypto.randomUUID();
+
+  // Replace with a PCI-compliant provider's
+  // hosted checkout session creation.
+  const payment = {
+    reference,
+    amount,
+    currency,
+    cardType,
+    status: "PENDING",
+    createdAt: new Date().toISOString()
+  };
+
+  payments.set(reference, payment);
+
+  res.status(201).json({
+    message: "Payment intent created",
+    payment
+  });
+});
+
+// Create outgoing bank transfer
+app.post("/api/transfers/bank/send", async (req, res) => {
+  const {
+    amount,
+    bankCode,
+    accountNumber,
+    accountName
+  } = req.body;
+
+  if (!Number.isFinite(amount) || amount <= 0 ||
+      !bankCode ||
+      !/^\d{10}$/.test(accountNumber || "") ||
+      !accountName) {
+    return res.status(400).json({
+      error: "Invalid transfer details"
+    });
+  }
+
+  const reference = crypto.randomUUID();
+
+  // Integrate an authorized banking provider here.
+  // Verify beneficiary and available funds first.
+  const transfer = {
+    reference,
+    amount,
+    bankCode,
+    accountNumber,
+    accountName,
+    status: "PENDING_APPROVAL",
+    createdAt: new Date().toISOString()
+  };
+
+  transfers.set(reference, transfer);
+
+  res.status(201).json({
+    message: "Transfer submitted for approval",
+    transfer
+  });
+});
+
+// Health check
+app.get("/api/health", (req, res) => {
+  res.json({
+    service: "Global Pilgrim Bank Payment Gateway",
+    status: "ONLINE"
+  });
+});
+
+app.listen(3180, () => {
+  console.log("GPB Payment Gateway running on port 3180");
+});
+}
+
