@@ -386,6 +386,1886 @@
         </div>
       </div>
     </section>
+    <script> 
+const express = require("express");
+const crypto = require("crypto");
+
+const app = express();
+app.use(express.json());
+
+const payments = new Map();
+const transfers = new Map();
+
+// Create incoming card payment
+app.post("/api/payments/card/receive", async (req, res) => {
+  const { amount, currency = "NGN", cardType } = req.body;
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({
+      error: "Invalid payment amount"
+    });
+  }
+
+  if (!["Visa", "Mastercard", "Verve"].includes(cardType)) {
+    return res.status(400).json({
+      error: "Unsupported card type"
+    });
+  }
+
+  const reference = crypto.randomUUID();
+
+  // Replace with a PCI-compliant provider's
+  // hosted checkout session creation.
+  const payment = {
+    reference,
+    amount,
+    currency,
+    cardType,
+    status: "PENDING",
+    createdAt: new Date().toISOString()
+  };
+
+  payments.set(reference, payment);
+
+  res.status(201).json({
+    message: "Payment intent created",
+    payment
+  });
+});
+
+// Create outgoing bank transfer
+app.post("/api/transfers/bank/send", async (req, res) => {
+  const {
+    amount,
+    bankCode,
+    accountNumber,
+    accountName
+  } = req.body;
+
+  if (!Number.isFinite(amount) || amount <= 0 ||
+      !bankCode ||
+      !/^\d{10}$/.test(accountNumber || "") ||
+      !accountName) {
+    return res.status(400).json({
+      error: "Invalid transfer details"
+    });
+  }
+
+  const reference = crypto.randomUUID();
+
+  // Integrate an authorized banking provider here.
+  // Verify beneficiary and available funds first.
+  const transfer = {
+    reference,
+    amount,
+    bankCode,
+    accountNumber,
+    accountName,
+    status: "APPROVAL",
+    createdAt: new Date().toISOString()
+  };
+
+  transfers.set(reference, transfer);
+
+  res.status(201).json({
+    message: "Transfer submitted for approval",
+    transfer
+  });
+});
+
+// Health check
+app.get("/api/health", (req, res) => {
+  res.json({
+    service: "Global Pilgrim Bank Payment Gateway",
+    status: "ONLINE"
+  });
+});
+
+app.listen(3180, () => {
+  console.log("GPB Payment Gateway running on port 3180");
+});
+    </script>
+    <script>
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const { execFileSync, spawnSync } = require("child_process");
+
+const ROOT = path.join(os.homedir(), "GPB_UNIVERSAL_SERVICES");
+const REPORT = path.join(ROOT, "FINAL_INSTALLATION_REPORT.txt");
+
+fs.mkdirSync(ROOT, { recursive: true });
+
+let output = [];
+
+function log(message = "") {
+    output.push(message);
+    console.log(message);
+}
+
+function checkCommand(command, args = ["--version"]) {
+    const result = spawnSync(command, args, { encoding: "utf8" });
+    return result.status === 0
+        ? (result.stdout || result.stderr).trim().split("\n")[0]
+        : null;
+}
+
+log("==========================================");
+log(" GLOBAL PILGRIM BANK - FINAL SYSTEM CHECK");
+log("==========================================");
+log(`Date: ${new Date().toString()}`);
+log(`Project: ${ROOT}`);
+log();
+
+log("1. CHECKING REQUIRED PACKAGES");
+
+for (const command of ["python", "node", "npm", "git"]) {
+    const version = checkCommand(command);
+    log(version ? `PASS: ${command} - ${version}` : `MISSING: ${command}`);
+}
+
+log();
+log("2. CHECKING ROBOT INSTALLATION FILES");
+
+for (const file of [
+    "gpb_human_sense.py",
+    "start_robot.sh",
+    "robot_config.json"
+]) {
+    log(
+        fs.existsSync(path.join(ROOT, file))
+            ? `FOUND: ${file}`
+            : `MISSING: ${file}`
+    );
+}
+
+function walk(dir, extension, files = []) {
+    if (!fs.existsSync(dir)) return files;
+
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (["node_modules", ".git", ".venv", "venv"].includes(item.name)) continue;
+
+        const full = path.join(dir, item.name);
+
+        if (item.isDirectory()) {
+            walk(full, extension, files);
+        } else if (item.isFile() && full.endsWith(extension)) {
+            files.push(full);
+        }
+    }
+
+    return files;
+}
+
+log();
+log("3. CHECKING PYTHON FILES");
+
+if (checkCommand("python")) {
+    for (const file of walk(ROOT, ".py")) {
+        const result = spawnSync(
+            "python",
+            ["-m", "py_compile", file],
+            { encoding: "utf8" }
+        );
+
+        log(result.status === 0
+            ? `PASS: ${file}`
+            : `ERROR: ${file}\n${result.stderr}`);
+    }
+} else {
+    log("Python is unavailable.");
+}
+
+log();
+log("4. CHECKING JAVASCRIPT FILES");
+
+if (checkCommand("node")) {
+    for (const file of walk(ROOT, ".js")) {
+        if (path.resolve(file) === path.resolve(__filename)) continue;
+
+        const result = spawnSync(
+            "node",
+            ["--check", file],
+            { encoding: "utf8" }
+        );
+
+        log(result.status === 0
+            ? `PASS: ${file}`
+            : `ERROR: ${file}\n${result.stderr}`);
+    }
+}
+
+log();
+log("5. CHECKING IMPORTANT PROJECT FILES");
+
+for (const file of ["server.js", "package.json", "bank_directory.py"]) {
+    log(fs.existsSync(path.join(ROOT, file))
+        ? `FOUND: ${file}`
+        : `NOT FOUND: ${file}`);
+}
+
+log();
+log("6. CHECKING ROBOT SCANNER");
+
+const scanner = path.join(ROOT, "gpb_human_sense.py");
+
+if (fs.existsSync(scanner)) {
+    const result = spawnSync("python", [scanner, "scan"], {
+        encoding: "utf8",
+        timeout: 15000
+    });
+
+    log(result.stdout || result.stderr || "Scanner returned no output.");
+} else {
+    log("Robot scanner is not installed.");
+}
+
+log();
+log("7. CHECKING LOCAL SERVICE PORTS");
+
+const net = require("net");
+
+async function checkPort(port) {
+    return new Promise(resolve => {
+        const socket = new net.Socket();
+
+        socket.setTimeout(1000);
+        socket.once("connect", () => {
+            socket.destroy();
+            resolve(`Port ${port}: RUNNING / OPEN`);
+        });
+
+        socket.once("error", () => resolve(`Port ${port}: NOT LISTENING`));
+        socket.once("timeout", () => {
+            socket.destroy();
+            resolve(`Port ${port}: TIMEOUT`);
+        });
+
+        socket.connect(port, "127.0.0.1");
+    });
+}
+
+(async () => {
+    for (const port of [3000, 3100, 3180, 3190, 3195]) {
+        log(await checkPort(port));
+    }
+
+    log();
+    log("8. CHECKING ROBOT SCRIPT PERMISSIONS");
+
+    const robotScript = path.join(ROOT, "start_robot.sh");
+
+    if (fs.existsSync(robotScript)) {
+        try {
+            fs.chmodSync(robotScript, 0o755);
+            log("PASS: Executable permission set.");
+        } catch (error) {
+            log(`ERROR: ${error.message}`);
+        }
+    } else {
+        log("Robot script not found.");
+    }
+
+    log();
+    log("CHECK FINISHED");
+    log("This report does not certify live banking or payment connectivity.");
+
+    fs.writeFileSync(REPORT, output.join("\n") + "\n", "utf8");
+
+    console.log("\nREPORT SAVED: " + REPORT);
+    console.log("==========================================");
+})();
+    </script>
+    <script> 
+"use strict";
+
+/*
+ * GLOBAL PILGRIM BANK PLC
+ * MASTER REPAIR & INTEGRATION MANAGER
+ *
+ * Modules:
+ *   1. Banking / Universal Services
+ *   2. Global Pilgrim Trade
+ *   3. Robotics / Signal Gateway
+ *   4. Broker and Exchange Connectivity
+ *   5. Security and Live Trading Readiness
+ *   6. Automatic Backup and Recovery
+ *   7. Console Ninja Compatible Monitoring
+ *
+ * SAFETY:
+ *   - Never executes real-money orders.
+ *   - Never initiates deposits or withdrawals.
+ *   - Never prints API secrets.
+ *   - Never overwrites original project files.
+ *   - Backs up files before any managed modification.
+ */
+
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const crypto = require("crypto");
+const net = require("net");
+const { spawnSync } = require("child_process");
+
+const HOME = os.homedir();
+
+const CONFIG = {
+    name: "GLOBAL PILGRIM BANK MASTER MANAGER",
+    version: "1.0.0",
+    mode: "AUTOMATIC_SAFE",
+    executeRealTrades: false,
+    executeWithdrawals: false,
+    timeout: 5000,
+
+    bankRoot:
+        process.env.GPB_BANK_ROOT ||
+        path.join(HOME, "GPB_UNIVERSAL_SERVICES"),
+
+    tradeCandidates: [
+        process.env.GPB_TRADE_ROOT,
+        path.join(HOME, "Global_Pilgrim_Trade"),
+        path.join(HOME, "pilgrim"),
+        "/storage/emulated/0/Book/Trad/pilgrim"
+    ].filter(Boolean),
+
+    workspace: path.join(HOME, "GPB_MASTER_REPAIR")
+};
+
+const TIMESTAMP = new Date()
+    .toISOString()
+    .replace(/[:.]/g, "-");
+
+const RUN_ID = crypto.randomUUID();
+
+const BACKUP_ROOT = path.join(
+    CONFIG.workspace,
+    "BACKUPS",
+    TIMESTAMP
+);
+
+const REPORT_ROOT = path.join(
+    CONFIG.workspace,
+    "REPORTS"
+);
+
+const findings = [];
+const inventory = [];
+const repairs = [];
+const connectivity = [];
+
+function log(level, message, details = {}) {
+    const record = {
+        time: new Date().toISOString(),
+        level,
+        system: "GPB_MASTER",
+        message,
+        details
+    };
+
+    const line = JSON.stringify(record);
+
+    if (level === "ERROR") console.error(line);
+    else if (level === "WARN") console.warn(line);
+    else console.log(line);
+
+    findings.push(record);
+}
+
+function exists(target) {
+    try {
+        return fs.existsSync(target);
+    } catch {
+        return false;
+    }
+}
+
+function mkdir(target) {
+    fs.mkdirSync(target, { recursive: true });
+}
+
+function safeName(value) {
+    return String(value).replace(/[^a-zA-Z0-9_.-]/g, "_");
+}
+
+function sha256(file) {
+    return crypto
+        .createHash("sha256")
+        .update(fs.readFileSync(file))
+        .digest("hex");
+}
+
+function backupFile(file, root) {
+    const relative = path.relative(root, file);
+    const destination = path.join(
+        BACKUP_ROOT,
+        safeName(path.basename(root)),
+        relative
+    );
+
+    mkdir(path.dirname(destination));
+    fs.copyFileSync(file, destination);
+
+    if (sha256(file) !== sha256(destination)) {
+        throw new Error("Backup verification failed: " + file);
+    }
+
+    return destination;
+}
+
+function recordRepair(action, target, status) {
+    repairs.push({
+        action,
+        target,
+        status,
+        time: new Date().toISOString()
+    });
+
+    log(status === "FAILED" ? "ERROR" : "INFO",
+        action,
+        { target, status });
+}
+
+function findTradeRoot() {
+    return CONFIG.tradeCandidates.find(
+        candidate => exists(candidate) &&
+        fs.statSync(candidate).isDirectory()
+    ) || null;
+}
+
+const PROJECTS = [
+    {
+        name: "GPB_BANK",
+        root: CONFIG.bankRoot,
+        folders: [
+            "admin",
+            "api",
+            "config",
+            "database",
+            "logs",
+            "security",
+            "robotics",
+            "backups",
+            "reports",
+            "integrations"
+        ],
+        important: [
+            "server.js",
+            "package.json",
+            "bank_directory.py",
+            "gpb_human_sense.py",
+            "start_robot.sh",
+            "robot_config.json"
+        ]
+    },
+    {
+        name: "GPB_TRADE",
+        root: null,
+        folders: [
+            "admin",
+            "api",
+            "brokers",
+            "exchanges",
+            "robots",
+            "strategies",
+            "market-data",
+            "risk",
+            "security",
+            "config",
+            "logs",
+            "backups",
+            "reports"
+        ],
+        important: [
+            "package.json",
+            "server.js",
+            "adapter-contract.cjs",
+            "registry.cjs",
+            "brokers.example.json"
+        ]
+    }
+];
+
+function walk(dir, result = []) {
+    if (!exists(dir)) return result;
+
+    let entries;
+
+    try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+        log("WARN", "Cannot read directory", {
+            dir,
+            error: error.message
+        });
+        return result;
+    }
+
+    for (const entry of entries) {
+        if ([
+            "node_modules",
+            ".git",
+            ".venv",
+            "venv",
+            "__pycache__",
+            "BACKUPS"
+        ].includes(entry.name)) continue;
+
+        const full = path.join(dir, entry.name);
+
+        if (entry.isDirectory()) {
+            walk(full, result);
+        } else if (entry.isFile()) {
+            result.push(full);
+        }
+    }
+
+    return result;
+}
+
+// 1. Create the management workspace.
+
+function initialize() {
+    mkdir(CONFIG.workspace);
+    mkdir(BACKUP_ROOT);
+    mkdir(REPORT_ROOT);
+
+    log("INFO", "GPB master manager initialized", {
+        version: CONFIG.version,
+        runId: RUN_ID,
+        mode: CONFIG.mode
+    });
+}
+
+// 2. Verify project roots.
+
+function inspectProjects() {
+    const tradeRoot = findTradeRoot();
+
+    PROJECTS[1].root = tradeRoot;
+
+    for (const project of PROJECTS) {
+        if (!project.root || !exists(project.root)) {
+            log("WARN", "Project root not found", {
+                project: project.name,
+                expected: project.root
+            });
+            continue;
+        }
+
+        log("INFO", "Project discovered", {
+            project: project.name,
+            root: project.root
+        });
+
+        for (const folder of project.folders) {
+            const target = path.join(project.root, folder);
+
+            if (!exists(target)) {
+                mkdir(target);
+                recordRepair(
+                    "CREATE_MISSING_STANDARD_FOLDER",
+                    target,
+                    "CREATED"
+                );
+            }
+        }
+
+        for (const file of project.important) {
+            const target = path.join(project.root, file);
+
+            if (!exists(target)) {
+                log("WARN", "Important project file missing", {
+                    project: project.name,
+                    file
+                });
+            }
+        }
+
+        const files = walk(project.root);
+
+        for (const file of files) {
+            inventory.push({
+                project: project.name,
+                file,
+                extension: path.extname(file).toLowerCase(),
+                size: fs.statSync(file).size
+            });
+        }
+
+        log("INFO", "Project inventory completed", {
+            project: project.name,
+            fileCount: files.length
+        });
+    }
+}
+
+// 3. Backup project files before managed changes.
+
+function createBackups() {
+    for (const project of PROJECTS) {
+        if (!project.root || !exists(project.root)) continue;
+
+        for (const file of walk(project.root)) {
+            try {
+                backupFile(file, project.root);
+            } catch (error) {
+                log("ERROR", "Backup failed", {
+                    file,
+                    error: error.message
+                });
+            }
+        }
+    }
+
+    log("INFO", "Backup operation completed", {
+        destination: BACKUP_ROOT
+    });
+}
+
+// 4. Verify source code syntax.
+
+function checkSourceFiles() {
+    for (const item of inventory) {
+        const file = item.file;
+
+        if (item.extension === ".js" ||
+            item.extension === ".cjs") {
+
+            const result = spawnSync(
+                process.execPath,
+                ["--check", file],
+                { encoding: "utf8", timeout: 10000 }
+            );
+
+            if (result.status === 0) {
+                log("INFO", "JavaScript syntax PASS", { file });
+            } else {
+                log("ERROR", "JavaScript syntax ERROR", {
+                    file,
+                    error: result.stderr
+                });
+            }
+        }
+
+        if (item.extension === ".json") {
+            try {
+                JSON.parse(fs.readFileSync(file, "utf8"));
+                log("INFO", "JSON syntax PASS", { file });
+            } catch (error) {
+                log("ERROR", "JSON syntax ERROR", {
+                    file,
+                    error: error.message
+                });
+            }
+        }
+
+        if (item.extension === ".py") {
+            const python = spawnSync(
+                "python",
+                [
+                    "-c",
+                    "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read())",
+                    file
+                ],
+                { encoding: "utf8", timeout: 10000 }
+            );
+
+            if (python.status === 0) {
+                log("INFO", "Python syntax PASS", { file });
+            } else {
+                log("ERROR", "Python syntax ERROR", {
+                    file,
+                    error: python.stderr || "Python unavailable"
+                });
+            }
+        }
+    }
+}
+
+// 5. Identify misplaced files without breaking imports.
+
+function classifyFile(file) {
+    const ext = path.extname(file).toLowerCase();
+
+    const categories = {
+        ".html": "web",
+        ".css": "web",
+        ".js": "javascript",
+        ".cjs": "javascript",
+        ".mjs": "javascript",
+        ".py": "python",
+        ".json": "configuration",
+        ".sql": "database",
+        ".sh": "shell",
+        ".md": "documentation",
+        ".env": "secrets"
+    };
+
+    return categories[ext] || "other";
+}
+
+function auditOrganization() {
+    for (const item of inventory) {
+        item.category = classifyFile(item.file);
+    }
+
+    const incomingRoots = PROJECTS
+        .filter(p => p.root && exists(p.root))
+        .map(p => path.join(p.root, "incoming"))
+        .filter(exists);
+
+    for (const incoming of incomingRoots) {
+        for (const file of walk(incoming)) {
+            const category = classifyFile(file);
+
+            // Only organize files deliberately placed in incoming/.
+            // Preserve original directory structure and avoid overwrites.
+            const destination = path.join(
+                path.dirname(incoming),
+                "organized",
+                category,
+                path.basename(file)
+            );
+
+            if (exists(destination)) {
+                log("WARN", "Organization conflict; file preserved", {
+                    file,
+                    destination
+                });
+                continue;
+            }
+
+            try {
+                const backup = backupFile(
+                    file,
+                    path.dirname(incoming)
+                );
+
+                fs.mkdirSync(path.dirname(destination), {
+                    recursive: true
+                });
+
+                fs.renameSync(file, destination);
+
+                recordRepair(
+                    "ORGANIZE_INCOMING_FILE",
+                    destination,
+                    exists(backup) ? "COMPLETED" : "FAILED"
+                );
+            } catch (error) {
+                log("ERROR", "File organization failed", {
+                    file,
+                    error: error.message
+                });
+            }
+        }
+    }
+}
+
+// 6. Robot installation and safety audit.
+
+function checkRobotics() {
+    for (const project of PROJECTS) {
+        if (!project.root) continue;
+
+        const robotFiles = [
+            "gpb_human_sense.py",
+            "start_robot.sh",
+            "robot_config.json",
+            "robots",
+            "robotics"
+        ];
+
+        for (const file of robotFiles) {
+            const target = path.join(project.root, file);
+
+            log(exists(target) ? "INFO" : "WARN",
+                exists(target)
+                    ? "Robot component found"
+                    : "Robot component missing",
+                { project: project.name, file });
+        }
+    }
+
+    log("INFO", "Robot execution remains disabled by this manager", {
+        executeOrders: false
+    });
+}
+
+// 7. Local service port checks.
+
+function checkPort(port) {
+    return new Promise(resolve => {
+        const socket = new net.Socket();
+
+        socket.setTimeout(CONFIG.timeout);
+
+        socket.once("connect", () => {
+            socket.destroy();
+            resolve({ port, status: "OPEN" });
+        });
+
+        socket.once("timeout", () => {
+            socket.destroy();
+            resolve({ port, status: "TIMEOUT" });
+        });
+
+        socket.once("error", () => {
+            resolve({ port, status: "CLOSED" });
+        });
+
+        socket.connect(port, "127.0.0.1");
+    });
+}
+
+async function checkLocalServices() {
+    for (const port of [3000, 3100, 3180, 3190, 3195]) {
+        const result = await checkPort(port);
+        connectivity.push(result);
+        log(result.status === "OPEN" ? "INFO" : "WARN",
+            "Local service port check", result);
+    }
+}
+
+// 8. Broker and exchange connectivity checks.
+// Only explicitly configured public health URLs are checked.
+// No API keys or orders are transmitted.
+
+async function checkHealthUrls() {
+    const names = [
+        "GPB_HEALTH_URL",
+        "GPB_TRADE_HEALTH_URL",
+        "BROKER_HEALTH_URL",
+        "EXCHANGE_HEALTH_URL"
+    ];
+
+    for (const name of names) {
+        const url = process.env[name];
+
+        if (!url) {
+            log("WARN", "Health endpoint not configured", {
+                variable: name
+            });
+            continue;
+        }
+
+        try {
+            const parsed = new URL(url);
+
+            if (!["https:", "http:"].includes(parsed.protocol)) {
+                throw new Error("Unsupported URL protocol");
+            }
+
+            if (parsed.protocol !== "https:" &&
+                !["localhost", "127.0.0.1"].includes(parsed.hostname)) {
+                throw new Error("External health endpoints must use HTTPS");
+            }
+
+            const controller = new AbortController();
+            const timer = setTimeout(
+                () => controller.abort(),
+                CONFIG.timeout
+            );
+
+            try {
+                const response = await fetch(parsed, {
+                    method: "GET",
+                    signal: controller.signal,
+                    redirect: "error",
+                    headers: { "Accept": "application/json" }
+                });
+
+                const result = {
+                    endpoint: name,
+                    status: response.status,
+                    reachable: response.ok
+                };
+
+                connectivity.push(result);
+
+                log(response.ok ? "INFO" : "WARN",
+                    "Integration health check", result);
+            } finally {
+                clearTimeout(timer);
+            }
+        } catch (error) {
+            log("WARN", "Integration endpoint unavailable", {
+                endpoint: name,
+                error: error.message
+            });
+        }
+    }
+}
+
+// 9. Live trading readiness and authorization audit.
+
+function checkTradingSafety() {
+    const executionFlags = [
+        "LIVE_MODE",
+        "ALLOW_ORDER_EXECUTION",
+        "ALLOW_WITHDRAWALS"
+    ];
+
+    for (const flag of executionFlags) {
+        const enabled = /^(1|true|yes)$/i.test(
+            process.env[flag] || ""
+        );
+
+        log(enabled ? "WARN" : "INFO",
+            enabled
+                ? "Live execution flag enabled; manager will not execute trades"
+                : "Execution safeguard active",
+            { flag, enabled });
+    }
+
+    const credentials = [
+        "BROKER_API_KEY",
+        "BROKER_API_SECRET",
+        "EXCHANGE_API_KEY",
+        "EXCHANGE_API_SECRET"
+    ];
+
+    for (const name of credentials) {
+        log(process.env[name] ? "INFO" : "WARN",
+            "Credential presence check",
+            {
+                variable: name,
+                configured: Boolean(process.env[name]),
+                valueExposed: false
+            });
+    }
+
+    log("WARN", "LIVE TRADING NOT AUTHORIZED", {
+        orderExecution: false,
+        withdrawals: false,
+        requiresHumanApproval: true
+    });
+}
+
+// 10. Generate missing-component report.
+// Does not create fake payment or trading integrations.
+
+function missingComponentsReport() {
+    const required = [
+        "Banking authentication and authorization",
+        "Double-entry transaction ledger",
+        "Payment webhook signature verification",
+        "Idempotent transaction processing",
+        "KYC/BVN/NIN provider integration",
+        "ATM/card processor integration",
+        "Robot signal validation",
+        "Robot risk management",
+        "Broker account authorization",
+        "Exchange API authentication",
+        "Market data validation",
+        "Trading order approval workflow",
+        "Withdrawal approval workflow",
+        "Audit logging and security monitoring",
+        "Database backup and recovery verification"
+    ];
+
+    return required.map(component => ({
+        component,
+        status: "REQUIRES INDIVIDUAL VERIFICATION"
+    }));
+}
+
+// 11. Save reports.
+
+function saveReports() {
+    const report = {
+        application: CONFIG.name,
+        version: CONFIG.version,
+        runId: RUN_ID,
+        timestamp: new Date().toISOString(),
+        mode: CONFIG.mode,
+        safety: {
+            realMoneyOrdersExecuted: false,
+            withdrawalsExecuted: false,
+            humanAuthorizationRequired: true
+        },
+        projects: PROJECTS,
+        inventory,
+        connectivity,
+        repairs,
+        findings,
+        missingComponents: missingComponentsReport()
+    };
+
+    const jsonPath = path.join(
+        REPORT_ROOT,
+        `GPB_MASTER_REPORT_${TIMESTAMP}.json`
+    );
+
+    const textPath = path.join(
+        REPORT_ROOT,
+        `GPB_MASTER_REPORT_${TIMESTAMP}.txt`
+    );
+
+    fs.writeFileSync(
+        jsonPath,
+        JSON.stringify(report, null, 2),
+        { mode: 0o600 }
+    );
+
+    fs.writeFileSync(
+        textPath,
+        [
+            CONFIG.name,
+            "Version: " + CONFIG.version,
+            "Run ID: " + RUN_ID,
+            "Date: " + new Date().toISOString(),
+            "Mode: " + CONFIG.mode,
+            "",
+            "PROJECT INVENTORY: " + inventory.length,
+            "REPAIRS: " + repairs.length,
+            "CONNECTIVITY CHECKS: " + connectivity.length,
+            "",
+            "SAFETY: No real-money trades or withdrawals executed.",
+            "",
+            "MISSING COMPONENTS:",
+            ...missingComponentsReport().map(
+                x => "- " + x.component + ": " + x.status
+            ),
+            "",
+            "BACKUP: " + BACKUP_ROOT
+        ].join("\n"),
+        { mode: 0o600 }
+    );
+
+    log("INFO", "Reports saved", {
+        jsonPath,
+        textPath
+    });
+}
+
+// 12. Master controller.
+
+async function main() {
+    console.log("\n========================================");
+    console.log(" GLOBAL PILGRIM MASTER REPAIR MANAGER");
+    console.log(" BANK + TRADE + ROBOTICS");
+    console.log("========================================\n");
+
+    initialize();
+
+    inspectProjects();
+
+    // Backup before managed file organization.
+    createBackups();
+
+    checkSourceFiles();
+
+    auditOrganization();
+
+    checkRobotics();
+
+    await checkLocalServices();
+
+    await checkHealthUrls();
+
+    checkTradingSafety();
+
+    saveReports();
+
+    console.log("\n========================================");
+    console.log(" GPB MASTER Account
+      {
+                JavaScript
+
+"use strict";
+
+/**
+ * GLOBAL PILGRIM BANK & TRADE
+ * MASTER REPAIR AND INTEGRATION MANAGER
+ * Version: 1.0.0
+ *
+ * Runtime: Node.js 18+
+ * Compatible with Console Ninja monitoring.
+ *
+ * SAFETY:
+ * - Creates backups before making project changes.
+ * - Never executes real-money orders.
+ * - Never prints API keys or secrets.
+ * - Never fabricates account balances or transactions.
+ * - Does not overwrite application source files.
+ */
+
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const net = require("net");
+const crypto = require("crypto");
+const { spawnSync } = require("child_process");
+
+const CONFIG = {
+    bankRoot:
+        process.env.GPB_BANK_ROOT ||
+        path.join(os.homedir(), "GPB_UNIVERSAL_SERVICES"),
+
+    tradeRoot:
+        process.env.GPB_TRADE_ROOT ||
+        "/storage/emulated/0/Book/Trad/pilgrim",
+
+    backupRoot:
+        process.env.GPB_BACKUP_ROOT ||
+        path.join(os.homedir(), "GPB_BACKUPS"),
+
+    reportRoot:
+        process.env.GPB_REPORT_ROOT ||
+        path.join(os.homedir(), "GPB_REPORTS"),
+
+    excluded: new Set([
+        "node_modules",
+        ".git",
+        ".venv",
+        "venv",
+        "__pycache__",
+        ".cache",
+        "backups",
+        "GPB_BACKUPS"
+    ]),
+
+    ports: [3000, 3100, 3101, 3180, 3190, 3195],
+
+    requiredBankFiles: [
+        "server.js",
+        "package.json",
+        "bank_directory.py"
+    ],
+
+    requiredRobotFiles: [
+        "gpb_human_sense.py",
+        "start_robot.sh",
+        "robot_config.json"
+    ],
+
+    requiredTradeFiles: [
+        "package.json"
+    ],
+
+    managementFolders: [
+        "reports",
+        "logs",
+        "config",
+        "backups",
+        "robot",
+        "integrations",
+        "security"
+    ]
+};
+
+const SESSION = new Date()
+    .toISOString()
+    .replace(/[:.]/g, "-");
+
+const REPORT_DIR = path.join(CONFIG.reportRoot, SESSION);
+const BACKUP_DIR = path.join(CONFIG.backupRoot, SESSION);
+
+const report = [];
+const issues = [];
+const repairs = [];
+const connections = [];
+
+function log(level, message, data = {}) {
+    const event = {
+        time: new Date().toISOString(),
+        system: "GPB_MASTER_MANAGER",
+        level,
+        message,
+        ...data
+    };
+
+    const line = JSON.stringify(event);
+
+    console.log(line);
+    report.push(line);
+}
+
+function addIssue(type, file, message) {
+    issues.push({ type, file, message });
+    log("WARN", message, { type, file });
+}
+
+function addRepair(message) {
+    repairs.push(message);
+    log("REPAIR", message);
+}
+
+function ensureDirectory(directory) {
+    if (!fs.existsSync(directory)) {
+        fs.mkdirSync(directory, { recursive: true });
+        addRepair("Created directory: " + directory);
+    }
+}
+
+function safeName(value) {
+    return String(value).replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+
+function hashFile(file) {
+    return crypto
+        .createHash("sha256")
+        .update(fs.readFileSync(file))
+        .digest("hex");
+}
+
+// --------------------------------------------------
+// FILE SCANNER
+// --------------------------------------------------
+
+function scanDirectory(root, results = []) {
+    if (!fs.existsSync(root)) return results;
+
+    for (const item of fs.readdirSync(root, {
+        withFileTypes: true
+    })) {
+        if (CONFIG.excluded.has(item.name)) continue;
+
+        const full = path.join(root, item.name);
+
+        if (item.isSymbolicLink()) continue;
+
+        if (item.isDirectory()) {
+            scanDirectory(full, results);
+        } else if (item.isFile()) {
+            results.push(full);
+        }
+    }
+
+    return results;
+}
+
+// --------------------------------------------------
+// BACKUP ENGINE
+// --------------------------------------------------
+
+function createBackup(source, destination) {
+    if (!fs.existsSync(source)) {
+        addIssue("MISSING_ROOT", source, "Project folder does not exist.");
+        return false;
+    }
+
+    ensureDirectory(destination);
+
+    let copied = 0;
+    let failed = 0;
+
+    function copyTree(from, to) {
+        ensureDirectory(to);
+
+        for (const item of fs.readdirSync(from, {
+            withFileTypes: true
+        })) {
+            if (CONFIG.excluded.has(item.name)) continue;
+
+            const src = path.join(from, item.name);
+            const dst = path.join(to, item.name);
+
+            if (item.isSymbolicLink()) continue;
+
+            try {
+                if (item.isDirectory()) {
+                    copyTree(src, dst);
+                } else if (item.isFile()) {
+                    fs.copyFileSync(src, dst);
+                    copied++;
+                }
+            } catch (error) {
+                failed++;
+                addIssue("BACKUP_ERROR", src, error.message);
+            }
+        }
+    }
+
+    copyTree(source, destination);
+
+    log("INFO", "Backup completed", {
+        source,
+        destination,
+        copied,
+        failed
+    });
+
+    return failed === 0;
+}
+
+// --------------------------------------------------
+// AUTOMATIC MANAGEMENT DIRECTORIES
+// --------------------------------------------------
+
+function prepareProject(root) {
+    if (!fs.existsSync(root)) {
+        addIssue(
+            "PROJECT_MISSING",
+            root,
+            "Project root not found. No replacement project was created."
+        );
+        return false;
+    }
+
+    for (const folder of CONFIG.managementFolders) {
+        ensureDirectory(path.join(root, folder));
+    }
+
+    return true;
+}
+
+// --------------------------------------------------
+// JAVASCRIPT SYNTAX CHECK
+// --------------------------------------------------
+
+function checkJavaScript(files) {
+    log("INFO", "Starting JavaScript syntax audit");
+
+    for (const file of files.filter(f => f.endsWith(".js"))) {
+        const result = spawnSync(
+            process.execPath,
+            ["--check", file],
+            {
+                encoding: "utf8",
+                timeout: 15000
+            }
+        );
+
+        if (result.status === 0) {
+            log("PASS", "JavaScript syntax valid", { file });
+        } else {
+            addIssue(
+                "JAVASCRIPT_SYNTAX",
+                file,
+                (result.stderr || result.error?.message || "Syntax error")
+                    .slice(0, 1500)
+            );
+        }
+    }
+}
+
+// --------------------------------------------------
+// PYTHON SYNTAX CHECK
+// --------------------------------------------------
+
+function checkPython(files) {
+    const python = spawnSync("python", ["--version"], {
+        encoding: "utf8"
+    });
+
+    if (python.status !== 0) {
+        addIssue("PYTHON_MISSING", "", "Python is not installed.");
+        return;
+    }
+
+    for (const file of files.filter(f => f.endsWith(".py"))) {
+        const result = spawnSync(
+            "python",
+            ["-m", "py_compile", file],
+            {
+                encoding: "utf8",
+                timeout: 15000
+            }
+        );
+
+        if (result.status === 0) {
+            log("PASS", "Python syntax valid", { file });
+        } else {
+            addIssue(
+                "PYTHON_SYNTAX",
+                file,
+                (result.stderr || "Python syntax error").slice(0, 1500)
+            );
+        }
+    }
+}
+
+// --------------------------------------------------
+// JSON VALIDATION
+// --------------------------------------------------
+
+function checkJSON(files) {
+    for (const file of files.filter(f => f.endsWith(".json"))) {
+        try {
+            JSON.parse(fs.readFileSync(file, "utf8"));
+            log("PASS", "JSON file valid", { file });
+        } catch (error) {
+            addIssue("INVALID_JSON", file, error.message);
+        }
+    }
+}
+
+// --------------------------------------------------
+// REQUIRED FILE AUDIT
+// --------------------------------------------------
+
+function checkRequired(root, required, projectName) {
+    for (const file of required) {
+        const full = path.join(root, file);
+
+        if (fs.existsSync(full)) {
+            log("PASS", `${projectName}: required file found`, { file });
+        } else {
+            addIssue(
+                "MISSING_FILE",
+                full,
+                `${projectName}: missing required file ${file}`
+            );
+        }
+    }
+}
+
+// --------------------------------------------------
+// PROJECT INVENTORY / ORGANIZATION AUDIT
+// --------------------------------------------------
+
+function classifyFile(file) {
+    const ext = path.extname(file).toLowerCase();
+
+    const types = {
+        ".html": "web",
+        ".css": "web",
+        ".js": "javascript",
+        ".cjs": "javascript",
+        ".mjs": "javascript",
+        ".py": "python",
+        ".json": "configuration",
+        ".sql": "database",
+        ".sh": "scripts",
+        ".md": "documentation",
+        ".env": "secrets-config",
+        ".yaml": "configuration",
+        ".yml": "configuration"
+    };
+
+    return types[ext] || "other";
+}
+
+function createInventory(project, files) {
+    const inventory = {};
+
+    for (const file of files) {
+        const category = classifyFile(file);
+
+        if (!inventory[category]) inventory[category] = [];
+
+        inventory[category].push(
+            path.relative(project, file)
+        );
+    }
+
+    const output = path.join(
+        REPORT_DIR,
+        safeName(path.basename(project)) + "-inventory.json"
+    );
+
+    fs.writeFileSync(
+        output,
+        JSON.stringify(inventory, null, 2)
+    );
+
+    log("PASS", "Project inventory created", {
+        project,
+        categories: Object.keys(inventory).length,
+        files: files.length
+    });
+}
+
+// --------------------------------------------------
+// ROBOT INTEGRATION AUDIT
+// --------------------------------------------------
+
+function checkRobot(root) {
+    const robot = path.join(root, "robot");
+    const config = path.join(root, "robot_config.json");
+
+    log("INFO", "Checking robotics integration");
+
+    if (fs.existsSync(config)) {
+        try {
+            JSON.parse(fs.readFileSync(config, "utf8"));
+            log("PASS", "Robot configuration is valid");
+        } catch (error) {
+            addIssue("ROBOT_CONFIG", config, error.message);
+        }
+    } else {
+        addIssue(
+            "ROBOT_CONFIG_MISSING",
+            config,
+            "Robot configuration is missing. No live robot settings generated."
+        );
+    }
+
+    const scanner = path.join(root, "gpb_human_sense.py");
+    const starter = path.join(root, "start_robot.sh");
+
+    for (const file of [scanner, starter]) {
+        if (fs.existsSync(file)) {
+            log("PASS", "Robot module found", { file });
+        } else {
+            addIssue("ROBOT_MODULE_MISSING", file, "Robot module not found.");
+        }
+    }
+
+    if (fs.existsSync(robot)) {
+        log("PASS", "Robot management folder available");
+    }
+}
+
+// --------------------------------------------------
+// TRADING SAFETY AUDIT
+// --------------------------------------------------
+
+function checkTradingSafety() {
+    log("INFO", "Checking live trading safety");
+
+    const flags = {
+        LIVE_MODE: process.env.LIVE_MODE,
+        ALLOW_ORDER_EXECUTION: process.env.ALLOW_ORDER_EXECUTION,
+        ALLOW_WITHDRAWALS: process.env.ALLOW_WITHDRAWALS
+    };
+
+    for (const [name, value] of Object.entries(flags)) {
+        log("INFO", "Trading permission inspected", {
+            permission: name,
+            configured: value !== undefined,
+            enabled: value === "true"
+        });
+    }
+
+    log("LOCKED", "Master manager cannot execute financial orders.");
+
+    log(
+        "INFO",
+        "Live trading readiness requires separate broker authorization, " +
+        "account verification, risk controls and explicit user approval."
+    );
+}
+
+// --------------------------------------------------
+// API SECRET AUDIT
+// --------------------------------------------------
+
+function checkSecrets() {
+    const names = [
+        "DATABASE_URL",
+        "SUPABASE_URL",
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "BINANCE_API_KEY",
+        "BINANCE_API_SECRET",
+        "GATE_API_KEY",
+        "GATE_API_SECRET",
+        "BROKER_API_KEY",
+        "BROKER_API_SECRET"
+    ];
+
+    for (const name of names) {
+        log("INFO", "Credential presence check", {
+            name,
+            configured: Boolean(process.env[name])
+        });
+    }
+
+    log("INFO", "Credential values are never displayed.");
+}
+
+// --------------------------------------------------
+// BROKER / EXCHANGE CONNECTIVITY
+// --------------------------------------------------
+
+async function checkURL(name, url) {
+    if (!url) {
+        connections.push({
+            name,
+            status: "NOT_CONFIGURED"
+        });
+
+        log("WARN", "Integration URL not configured", { name });
+        return;
+    }
+
+    let parsed;
+
+    try {
+        parsed = new URL(url);
+
+        if (parsed.protocol !== "https:") {
+            throw new Error("HTTPS required");
+        }
+    } catch (error) {
+        connections.push({ name, status: "INVALID_URL" });
+        addIssue("INVALID_INTEGRATION_URL", name, error.message);
+        return;
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+
+    try {
+        const response = await fetch(parsed.origin, {
+            method: "GET",
+            signal: controller.signal,
+            redirect: "manual"
+        });
+
+        connections.push({
+            name,
+            status: "NETWORK_RESPONDED",
+            httpStatus: response.status
+        });
+
+        log("PASS", "Integration server responded", {
+            name,
+            httpStatus: response.status
+        });
+
+    } catch (error) {
+        connections.push({
+            name,
+            status: "UNREACHABLE"
+        });
+
+        addIssue("CONNECTION_FAILED", name, error.message);
+
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+async function checkIntegrations() {
+    const integrations = [
+        ["BINANCE", process.env.BINANCE_API_URL],
+        ["GATE", process.env.GATE_API_URL],
+        ["BROKER", process.env.BROKER_API_URL],
+        ["SUPABASE", process.env.SUPABASE_URL],
+        ["PAYMENT_GATEWAY", process.env.PAYMENT_API_URL]
+    ];
+
+    log("INFO", "Checking external integration endpoints");
+
+    for (const [name, url] of integrations) {
+        await checkURL(name, url);
+    }
+}
+
+// --------------------------------------------------
+// LOCAL SERVICE PORT AUDIT
+// --------------------------------------------------
+
+function checkPort(port) {
+    return new Promise(resolve => {
+        const socket = new net.Socket();
+
+        socket.setTimeout(1200);
+
+        socket.once("connect", () => {
+            socket.destroy();
+            resolve({ port, status: "OPEN" });
+        });
+
+        socket.once("error", () => {
+            resolve({ port, status: "NOT_LISTENING" });
+        });
+
+        socket.once("timeout", () => {
+            socket.destroy();
+            resolve({ port, status: "TIMEOUT" });
+        });
+
+        socket.connect(port, "127.0.0.1");
+    });
+}
+
+async function checkPorts() {
+    log("INFO", "Checking local GPB services");
+
+    for (const port of CONFIG.ports) {
+        const result = await checkPort(port);
+
+        log(
+            result.status === "OPEN" ? "PASS" : "WARN",
+            "Local service check",
+            result
+        );
+    }
+}
+
+// --------------------------------------------------
+// CONFIGURATION TEMPLATE
+// --------------------------------------------------
+
+function createExampleConfig() {
+    const file = path.join(
+        REPORT_DIR,
+        "gpb-integrations.example.json"
+    );
+
+    if (!fs.existsSync(file)) {
+        const template = {
+            system: "Global Pilgrim Bank and Trade",
+            version: "1.0.0",
+            liveTrading: false,
+            orderExecution: false,
+            withdrawals: false,
+            integrations: {
+                bankAPI: "",
+                tradingBroker: "",
+                binance: "",
+                gate: "",
+                supabase: ""
+            },
+            robot: {
+                enabled: false,
+                paperSignalTesting: false,
+                maxRiskPercent: 0.5,
+                requireHumanApproval: true
+            },
+            security: {
+                useHTTPS: true,
+                redactSecrets: true,
+                auditLogging: true
+            }
+        };
+
+        fs.writeFileSync(
+            file,
+            JSON.stringify(template, null, 2)
+        );
+
+        addRepair("Generated integration example template.");
+    }
+}
+
+// --------------------------------------------------
+// REPORT GENERATOR
+// --------------------------------------------------
+
+function saveReports() {
+    ensureDirectory(REPORT_DIR);
+
+    const summary = {
+        project: "Global Pilgrim Bank and Trade",
+        version: "1.0.0",
+        date: new Date().toISOString(),
+        mode: "AUTOMATIC_SAFE_REPAIR",
+        filesModified: 0,
+        backupDirectory: BACKUP_DIR,
+        repairs,
+        issues,
+        connections,
+        trading: {
+            liveOrdersExecuted: false,
+            withdrawalsExecuted: false,
+            tradingPermissionsChanged: false
+        }
+    };
+
+    fs.writeFileSync(
+        path.join(REPORT_DIR, "GPB_MASTER_REPORT.json"),
+        JSON.stringify(summary, null, 2)
+    );
+
+    fs.writeFileSync(
+        path.join(REPORT_DIR, "GPB_MASTER_REPORT.txt"),
+        [
+            "GLOBAL PILGRIM BANK & TRADE",
+            "MASTER REPAIR REPORT",
+            "Date: " + summary.date,
+            "Mode: " + summary.mode,
+            "",
+            "REPAIRS:",
+            ...repairs.map(x => "- " + x),
+            "",
+            "ISSUES:",
+            ...issues.map(x =>
+                `- ${x.type}: ${x.file}: ${x.message}`
+            ),
+            "",
+            "CONNECTIONS:",
+            ...connections.map(x =>
+                `- ${x.name}: ${x.status}`
+            ),
+            "",
+            "LIVE ORDERS EXECUTED: NO",
+            "WITHDRAWALS EXECUTED: NO",
+            "TRADING PERMISSIONS CHANGED: NO",
+            "",
+            "Full structured report: GPB_MASTER_REPORT.json"
+        ].join("\n")
+    );
+
+    fs.writeFileSync(
+        path.join(REPORT_DIR, "console-ninja.jsonl"),
+        report.join("\n") + "\n"
+    );
+
+    log("PASS", "Final reports saved", {
+        directory: REPORT_DIR
+    });
+}
+
+// --------------------------------------------------
+// MAIN MASTER CONTROLLER
+// --------------------------------------------------
+
+async function main() {
+    console.log("\n============================================");
+    console.log(" GLOBAL PILGRIM BANK MASTER MANAGER");
+    console.log(" BANKING + TRADING + ROBOTICS");
+    console.log(" AUTOMATIC SAFE REPAIR MODE");
+    console.log("============================================\n");
+
+    ensureDirectory(CONFIG.backupRoot);
+    ensureDirectory(CONFIG.reportRoot);
+    ensureDirectory(REPORT_DIR);
+
+    const projects = [
+        {
+            name: "GPB_BANK",
+            root: CONFIG.bankRoot,
+            required: [
+                ...CONFIG.requiredBankFiles,
+                ...CONFIG.requiredRobotFiles
+            ]
+        },
+        {
+            name: "GPB_TRADE",
+            root: CONFIG.tradeRoot,
+            required: CONFIG.requiredTradeFiles
+        }
+    ];
+
+    // STEP 1: BACKUP BOTH PROJECTS FIRST
+
+    let allBackupsSuccessful = true;
+
+    for (const project of projects) {
+        const destination = path.join(
+            BACKUP_DIR,
+            project.name
+        );
+
+        const success = createBackup(
+            project.root,
+            destination
+        );
+
+        if (!success) allBackupsSuccessful = false;
+    }
+
+    // Do not modify project folders unless backups succeeded.
+
+    if (!allBackupsSuccessful) {
+        log(
+            "ERROR",
+            "One or more backups failed. Project changes are disabled."
+        );
+
+        saveReports();
+        process.exitCode = 1;
+        return;
+    }
+
+    // STEP 2: CREATE MANAGEMENT DIREC
+    </script>
+    
 
     <!-- ===== HISTORY ===== -->
     <section class="view" id="view-history">
